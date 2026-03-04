@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>像素勇者冒險</title>
+    <style>
+        :root { --main-bg: #1a1a1a; --border-color: #fff; --panel-bg: #333; }
+        body { background: #000; color: #fff; font-family: 'Courier New', Courier, monospace; margin: 0; overflow: hidden; display: flex; justify-content: center; align-items: center; height: 100vh; }
+        
+        #game-container { width: 100%; max-width: 400px; height: 600px; background: var(--main-bg); border: 4px solid var(--border-color); position: relative; }
+
+        /* 通用：全螢幕遮罩 */
+        .screen { position: absolute; top: 0; left: 0; width: 100%; height: 100%; display: none; flex-direction: column; align-items: center; z-index: 10; background: var(--main-bg); }
+        .active { display: flex; }
+
+        /* --- 1. 開頭畫面 --- */
+        #start-screen { justify-content: center; background: linear-gradient(to bottom, #111, #444); }
+        .title { font-size: 32px; margin-bottom: 50px; text-shadow: 2px 2px #f00; text-align: center; }
+        .start-btn { padding: 15px 30px; font-size: 20px; background: #000; color: #fff; border: 2px solid #fff; cursor: pointer; }
+
+        /* --- 2. 地圖畫面 --- */
+        #map-screen { justify-content: flex-start; }
+        #map-grid { display: grid; grid-template-columns: repeat(10, 1fr); width: 300px; height: 300px; margin-top: 20px; border: 2px solid #555; background: #222; }
+        .cell { width: 30px; height: 30px; border: 1px solid #333; box-sizing: border-box; display: flex; justify-content: center; align-items: center; }
+        .wall { background: #555; }
+        .grass { background: #2d5a27; }
+        .player-cell::after { content: '勇'; color: #0f0; font-weight: bold; }
+
+        /* 虛擬搖桿 */
+        #ui-layer { width: 100%; padding: 10px; box-sizing: border-box; }
+        .joystick { display: grid; grid-template-areas: ". up ." "left . right" ". down ."; gap: 5px; width: 120px; margin: 0 auto; }
+        .joy-btn { width: 40px; height: 40px; background: #444; border: 2px solid #fff; color: #fff; display: flex; justify-content: center; align-items: center; cursor: pointer; user-select: none; }
+        .btn-up { grid-area: up; } .btn-down { grid-area: down; } .btn-left { grid-area: left; } .btn-right { grid-area: right; }
+
+        /* --- 3. 狀態/背包面板 --- */
+        #menu-btn { position: absolute; top: 10px; right: 10px; padding: 5px 10px; background: #555; font-size: 12px; }
+        #status-bar { width: 100%; padding: 5px 20px; font-size: 14px; background: #222; border-bottom: 2px solid #444; display: flex; gap: 15px; }
+        .val { color: #f1c40f; }
+
+        #overlay-panel { z-index: 100; background: rgba(0,0,0,0.9); }
+        .panel-content { width: 80%; margin-top: 50px; border: 2px solid #fff; padding: 15px; background: #222; }
+        .list-item { padding: 8px; border-bottom: 1px solid #444; display: flex; justify-content: space-between; cursor: pointer; }
+        .list-item:hover { background: #444; }
+
+        /* --- 4. 戰鬥畫面 --- */
+        #battle-screen { background: #000; }
+        .battle-visual { height: 180px; width: 100%; display: flex; justify-content: space-around; align-items: center; border-bottom: 2px solid #444; background-image: url('https://www.transparenttextures.com/patterns/dark-matter.png'); }
+        .sprite { font-size: 40px; text-align: center; }
+        .hp-mp-box { width: 90%; margin-top: 10px; }
+        .bar-bg { width: 100%; height: 10px; background: #444; margin: 4px 0; border: 1px solid #fff; }
+        .bar-fill { height: 100%; width: 100%; transition: 0.3s; }
+        .battle-log { width: 90%; height: 80px; background: #111; border: 1px solid #444; font-size: 12px; padding: 5px; overflow-y: auto; margin-top: 10px; }
+        .battle-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; width: 90%; margin-top: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="game-container">
+    
+    <!-- 1. 開頭畫面 -->
+    <div id="start-screen" class="screen active">
+        <div class="title">像素勇者傳說<br><span style="font-size: 14px; color: #aaa;">LEGEND OF PIXEL</span></div>
+        <button class="start-btn" onclick="changeScreen('map-screen')">開始冒險</button>
+    </div>
+
+    <!-- 2. 地圖畫面 -->
+    <div id="map-screen" class="screen">
+        <div id="status-bar">
+            <span>HP: <span id="s-hp" class="val">100</span></span>
+            <span>MP: <span id="s-mp" class="val">50</span></span>
+            <span>LV: <span id="s-lv" class="val">1</span></span>
+        </div>
+        <button id="menu-btn" onclick="toggleMenu(true)">選單</button>
+        <div id="map-grid"></div>
+        <div id="ui-layer">
+            <div class="joystick">
+                <div class="joy-btn btn-up" onclick="movePlayer(0, -1)">▲</div>
+                <div class="joy-btn btn-left" onclick="movePlayer(-1, 0)">◀</div>
+                <div class="joy-btn btn-right" onclick="movePlayer(1, 0)">▶</div>
+                <div class="joy-btn btn-down" onclick="movePlayer(0, 1)">▼</div>
+            </div>
+            <p style="text-align:center; font-size:12px; color:#666;">在草叢(深綠)移動有機率遇敵</p>
+        </div>
+    </div>
+
+    <!-- 3. 選單遮罩 (狀態/背包) -->
+    <div id="overlay-panel" class="screen">
+        <div class="panel-content">
+            <h3 style="margin-top:0">冒險者背包</h3>
+            <div id="inventory-list"></div>
+            <h3>屬性狀態</h3>
+            <div id="status-details"></div>
+            <button style="width:100%; margin-top:20px; padding:10px;" onclick="toggleMenu(false)">關閉</button>
+        </div>
+    </div>
+
+    <!-- 4. 戰鬥畫面 -->
+    <div id="battle-screen" class="screen">
+        <div class="battle-visual">
+            <div class="sprite">⚔️<br><small style="font-size:12px">勇者</small></div>
+            <div id="enemy-sprite" class="sprite">👾<br><small id="enemy-name" style="font-size:12px">史萊姆</small></div>
+        </div>
+        <div class="hp-mp-box">
+            <div>敵人 HP</div>
+            <div class="bar-bg"><div id="b-e-hp" class="bar-fill" style="background:#e74c3c"></div></div>
+            <div>玩家 HP/MP</div>
+            <div class="bar-bg"><div id="b-p-hp" class="bar-fill" style="background:#2ecc71"></div></div>
+            <div class="bar-bg"><div id="b-p-mp" class="bar-fill" style="background:#3498db"></div></div>
+        </div>
+        <div id="battle-log" class="battle-log"></div>
+        <div class="battle-btns" id="battle-main-btns">
+            <button onclick="battleAction('attack')">攻擊</button>
+            <button onclick="showBattleSub('magic')">魔法</button>
+            <button onclick="showBattleSub('items')">道具</button>
+            <button onclick="battleAction('run')">逃跑</button>
+        </div>
+        <div class="battle-btns" id="battle-sub-btns" style="display:none;">
+            <!-- 由 JS 動態生成 -->
+        </div>
+    </div>
+
+</div>
+
+<script>
+    // --- 遊戲數據 ---
+    const player = {
+        hp: 100, maxHp: 100, mp: 50, maxMp: 50, atk: 15, lv: 1, exp: 0,
+        x: 1, y: 1,
+        items: { "紅色藥水": 3, "力量碎片": 1 },
+        spells: [ { name: "火球術", mp: 10, dmg: 30 }, { name: "療傷術", mp: 15, heal: 40 } ]
+    };
+
+    let enemy = { name: "史萊姆", hp: 50, maxHp: 50, atk: 8 };
+
+    // 地圖數據 (0:空地, 1:牆壁, 2:草叢)
+    const mapData = [
+        [1,1,1,1,1,1,1,1,1,1],
+        [1,0,0,0,1,0,0,0,0,1],
+        [1,0,2,2,0,0,2,2,0,1],
+        [1,0,2,2,0,0,2,2,0,1],
+        [1,0,0,0,0,1,0,0,0,1],
+        [1,1,1,0,0,1,0,2,2,1],
+        [1,0,0,0,0,0,0,2,2,1],
+        [1,0,2,2,0,1,1,0,0,1],
+        [1,0,2,2,0,0,0,0,0,1],
+        [1,1,1,1,1,1,1,1,1,1],
+    ];
+
+    // --- 核心引擎 ---
+    function changeScreen(id) {
+        document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+        document.getElementById(id).classList.add('active');
+        if(id === 'map-screen') initMap();
+        updateUI();
+    }
+
+    // --- 地圖邏輯 ---
+    function initMap() {
+        const grid = document.getElementById('map-grid');
+        grid.innerHTML = '';
+        for (let y = 0; y < 10; y++) {
+            for (let x = 0; x < 10; x++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                if (mapData[y][x] === 1) cell.classList.add('wall');
+                if (mapData[y][x] === 2) cell.classList.add('grass');
+                if (player.x === x && player.y === y) cell.classList.add('player-cell');
+                grid.appendChild(cell);
+            }
+        }
+    }
+
+    function movePlayer(dx, dy) {
+        const nextX = player.x + dx;
+        const nextY = player.y + dy;
+        if (mapData[nextY][nextX] !== 1) {
+            player.x = nextX;
+            player.y = nextY;
+            initMap();
+            // 遇敵判定 (草叢 20% 機率)
+            if (mapData[nextY][nextX] === 2 && Math.random() < 0.25) {
+                startBattle();
+            }
+        }
+    }
+
+    // --- 選單邏輯 ---
+    function toggleMenu(show) {
+        const p = document.getElementById('overlay-panel');
+        if(show) {
+            p.classList.add('active');
+            // 更新背包列表
+            const inv = document.getElementById('inventory-list');
+            inv.innerHTML = Object.entries(player.items).map(([k, v]) => 
+                `<div class="list-item"><span>${k}</span><span>x${v}</span></div>`).join('');
+            // 更新狀態
+            document.getElementById('status-details').innerHTML = `
+                攻擊力: ${player.atk}<br>經驗值: ${player.exp}/100`;
+        } else {
+            p.classList.remove('active');
+        }
+    }
+
+    // --- 戰鬥邏輯 ---
+    function startBattle() {
+        enemy.hp = 50 + (player.lv * 10);
+        enemy.maxHp = enemy.hp;
+        document.getElementById('battle-log').innerHTML = "遇到野生史萊姆了！";
+        changeScreen('battle-screen');
+        updateBattleUI();
+    }
+
+    function updateBattleUI() {
+        document.getElementById('b-p-hp').style.width = (player.hp/player.maxHp*100) + "%";
+        document.getElementById('b-p-mp').style.width = (player.mp/player.maxMp*100) + "%";
+        document.getElementById('b-e-hp').style.width = (enemy.hp/enemy.maxHp*100) + "%";
+    }
+
+    function battleLog(m) {
+        const log = document.getElementById('battle-log');
+        log.innerHTML += `<div>> ${m}</div>`;
+        log.scrollTop = log.scrollHeight;
+    }
+
+    function battleAction(type, data) {
+        if(type === 'attack') {
+            let dmg = player.atk + Math.floor(Math.random()*5);
+            enemy.hp -= dmg;
+            battleLog(`你發動攻擊，造成 ${dmg} 點傷害`);
+        } else if(type === 'run') {
+            if(Math.random() > 0.3) {
+                changeScreen('map-screen');
+                return;
+            } else {
+                battleLog("逃跑失敗！");
+            }
+        } else if(type === 'magic') {
+            if(player.mp < data.mp) { battleLog("MP 不足！"); return; }
+            player.mp -= data.mp;
+            if(data.dmg) { enemy.hp -= data.dmg; battleLog(`使用 ${data.name}，造成 ${data.dmg} 傷害`); }
+            if(data.heal) { player.hp = Math.min(player.maxHp, player.hp + data.heal); battleLog(`使用 ${data.name}，恢復 ${data.heal} HP`); }
+        } else if(type === 'item') {
+            if(data === '紅色藥水' && player.items[data] > 0) {
+                player.hp = Math.min(player.maxHp, player.hp + 50);
+                player.items[data]--;
+                battleLog(`使用紅色藥水，恢復 50 HP`);
+            }
+        }
+
+        updateBattleUI();
+        showBattleSub('main'); // 切回主選單
+
+        if(enemy.hp <= 0) {
+            battleLog("勝利！獲得 20 經驗值");
+            player.exp += 20;
+            setTimeout(() => changeScreen('map-screen'), 1000);
+        } else {
+            setTimeout(enemyTurn, 600);
+        }
+    }
+
+    function enemyTurn() {
+        let dmg = enemy.atk + Math.floor(Math.random()*5);
+        player.hp -= dmg;
+        battleLog(`${enemy.name} 反擊，造成 ${dmg} 傷害`);
+        updateBattleUI();
+        if(player.hp <= 0) {
+            alert("你被打敗了...");
+            location.reload();
+        }
+    }
+
+    function showBattleSub(mode) {
+        const main = document.getElementById('battle-main-btns');
+        const sub = document.getElementById('battle-sub-btns');
+        sub.innerHTML = '';
+        
+        if(mode === 'main') {
+            main.style.display = 'grid';
+            sub.style.display = 'none';
+        } else {
+            main.style.display = 'none';
+            sub.style.display = 'grid';
+            if(mode === 'magic') {
+                player.spells.forEach(s => {
+                    const btn = document.createElement('button');
+                    btn.innerText = `${s.name}(${s.mp})`;
+                    btn.onclick = () => battleAction('magic', s);
+                    sub.appendChild(btn);
+                });
+            } else if(mode === 'items') {
+                Object.entries(player.items).forEach(([name, count]) => {
+                    if(count > 0) {
+                        const btn = document.createElement('button');
+                        btn.innerText = `${name}(${count})`;
+                        btn.onclick = () => battleAction('item', name);
+                        sub.appendChild(btn);
+                    }
+                });
+            }
+            const back = document.createElement('button');
+            back.innerText = "返回";
+            back.onclick = () => showBattleSub('main');
+            sub.appendChild(back);
+        }
+    }
+
+    function updateUI() {
+        document.getElementById('s-hp').innerText = player.hp;
+        document.getElementById('s-mp').innerText = player.mp;
+        document.getElementById('s-lv').innerText = player.lv;
+    }
+</script>
+
+</body>
+</html>
